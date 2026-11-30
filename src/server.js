@@ -8,9 +8,38 @@ app.set('views', path.join(__dirname, '..', 'views'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+const ALLOWED_ORIGINS = new Set(
+  (process.env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean)
+);
+
 app.use((req, res, next) => {
-  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+  const origin = req.headers.origin;
+  res.setHeader('Vary', 'Origin');
+
+  // Requests without an Origin header (same-origin navigation, curl, server-to-server) get no CORS headers
+  if (!origin) {
+    return next();
+  }
+
+  // Same-origin requests (browsers send Origin on same-origin POSTs) are not cross-origin
+  const sameOrigin = origin === req.protocol + '://' + req.headers.host;
+
+  // Fail closed: any cross-origin request from an origin outside the allow-list is rejected
+  if (!sameOrigin && !ALLOWED_ORIGINS.has(origin)) {
+    return res.status(403).json({ error: 'Origin not allowed' });
+  }
+
+  res.setHeader('Access-Control-Allow-Origin', origin);
   res.setHeader('Access-Control-Allow-Credentials', 'true');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+
+  if (req.method === 'OPTIONS') {
+    return res.sendStatus(204);
+  }
   next();
 });
 
