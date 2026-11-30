@@ -36,8 +36,21 @@ router.post('/config/yaml', (req, res) => res.json(yaml.load(req.body.yaml)));
 router.post('/xml', (req, res, next) =>
   xml2js.parseString(req.body.xml, (e, r) => (e ? next(e) : res.json(r))));
 
-router.get('/template', (req, res) =>
-  res.send(_.template(req.query.tpl)({ user: 'guest' })));
+const ALLOWED_TEMPLATES = new Map([
+  ['greeting', _.template('<h1>Hello <%- user %></h1>')],
+  ['welcome', _.template('<h1>Welcome, <%- user %>!</h1>')],
+  ['goodbye', _.template('<h1>Goodbye, <%- user %></h1>')],
+]);
+
+router.get('/template', (req, res) => {
+  const tplName = req.query.tpl;
+  // Fail-closed: accept only a plain string that matches a server-defined template name
+  if (typeof tplName !== 'string' || !ALLOWED_TEMPLATES.has(tplName)) {
+    return res.status(400).json({ error: 'Invalid template' });
+  }
+  const render = ALLOWED_TEMPLATES.get(tplName);
+  return res.send(render({ user: 'guest' }));
+});
 
 router.get('/profile', (req, res) => res.render('profile', { ...req.query }));
 
