@@ -36,20 +36,22 @@ router.post('/config/yaml', (req, res) => res.json(yaml.load(req.body.yaml)));
 router.post('/xml', (req, res, next) =>
   xml2js.parseString(req.body.xml, (e, r) => (e ? next(e) : res.json(r))));
 
-const ALLOWED_TEMPLATES = new Map([
-  ['greeting', _.template('<h1>Hello <%- user %></h1>')],
-  ['welcome', _.template('<h1>Welcome, <%- user %>!</h1>')],
-  ['goodbye', _.template('<h1>Goodbye, <%- user %></h1>')],
-]);
-
 router.get('/template', (req, res) => {
-  const tplName = req.query.tpl;
-  // Fail-closed: accept only a plain string that matches a server-defined template name
-  if (typeof tplName !== 'string' || !ALLOWED_TEMPLATES.has(tplName)) {
+  const tpl = req.query.tpl;
+  // Fail closed: only accept a bounded plain string
+  if (typeof tpl !== 'string' || tpl.length === 0 || tpl.length > 500) {
     return res.status(400).json({ error: 'Invalid template' });
   }
-  const render = ALLOWED_TEMPLATES.get(tplName);
-  return res.send(render({ user: 'guest' }));
+  // Reject any code-execution / interpolation delimiters (lodash <% %>, ES ${ }, backticks)
+  if (/<%|%>|\$\{|`/.test(tpl)) {
+    return res.status(400).json({ error: 'Invalid template' });
+  }
+  // The user input is never compiled as code: only a fixed allow-list of placeholders is substituted
+  const data = { user: 'guest' };
+  const rendered = tpl.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, key) =>
+    Object.prototype.hasOwnProperty.call(data, key) ? String(data[key]) : '');
+  res.set('X-Content-Type-Options', 'nosniff');
+  return res.type('text/plain').send(escapeHtml(rendered));
 });
 
 router.get('/profile', (req, res) => res.render('profile', { ...req.query }));
